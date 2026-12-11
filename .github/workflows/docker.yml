@@ -1,11 +1,14 @@
-name: Build and Push Portfolio Image
+
+name: Build and Push Docker Image
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'k8s/**'
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -16,14 +19,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Log in to GitHub Container Registry
+      - name: Login to GHCR
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and Push Image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -31,3 +34,21 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:latest
             ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+      - name: Update Kubernetes Image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+        run: |
+          sed -i "s|image: .*|image: ${IMAGE}|" k8s/k8s.yaml
+
+      - name: Commit Updated Manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add k8s/k8s.yaml
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Kubernetes image"
+            git push origin HEAD:main
+          fi
